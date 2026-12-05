@@ -1,0 +1,1713 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IFZ Portfolio Tracker 2.0 | 老虎證券專屬風控與戰情系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      background-color: #0b0f19;
+      color: #e2e8f0;
+    }
+    .glass-card {
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      backdrop-filter: blur(10px);
+    }
+    .tab-active {
+      border-bottom: 2px solid #38bdf8;
+      color: #38bdf8;
+      font-weight: 600;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+    input, select, textarea {
+      background-color: #1e293b !important;
+      border: 1px solid #334155 !important;
+      color: #f8fafc !important;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none !important;
+      border-color: #38bdf8 !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navbar -->
+  <header class="sticky top-0 z-30 bg-slate-950/90 border-b border-slate-800 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center font-bold text-slate-950 shadow-lg shadow-amber-500/20">
+          IFZ
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-white tracking-tight flex items-center gap-2">
+            IFZ Portfolio Tracker
+            <span class="text-[11px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full">🐯 老虎證券版</span>
+          </h1>
+          <p class="text-[11px] text-slate-400 hidden sm:block">美港股雙幣自動換算・老虎佣金/平台費試算・長倉移動止損風控</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="hidden md:flex items-center gap-1.5 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs text-slate-400">
+          <span>USD/HKD:</span>
+          <input type="number" step="0.01" id="nav-fx-rate" onchange="updateFxRate(this.value)" class="w-14 text-right rounded px-1 py-0.5 text-xs text-amber-300 font-semibold" />
+        </div>
+        <button onclick="fetchAllQuotes()" id="btnRefresh" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 transition shadow">
+          <span id="refreshIcon">🔄</span>
+          <span class="hidden sm:inline">更新即時報價</span>
+        </button>
+        <button onclick="openModal('syncModal')" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs sm:text-sm font-medium transition">
+          ☁️ 雲端 / 備份
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex gap-6 overflow-x-auto text-sm text-slate-400">
+      <button onclick="switchTab('dashboard')" id="tab-dashboard" class="py-3 whitespace-nowrap tab-active transition">📊 戰情儀表板</button>
+      <button onclick="switchTab('holdings')" id="tab-holdings" class="py-3 whitespace-nowrap hover:text-slate-200 transition">📈 持倉看板</button>
+      <button onclick="switchTab('journal')" id="tab-journal" class="py-3 whitespace-nowrap hover:text-slate-200 transition">📝 交易日記</button>
+      <button onclick="switchTab('cashflow')" id="tab-cashflow" class="py-3 whitespace-nowrap hover:text-slate-200 transition">💰 資金流水帳</button>
+      <button onclick="switchTab('settings')" id="tab-settings" class="py-3 whitespace-nowrap hover:text-slate-200 transition">⚙️ 費率與參數設定</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- ==================== TAB 1: DASHBOARD ==================== -->
+    <section id="view-dashboard" class="space-y-6">
+      <!-- Top 4 KPI Cards (Account Overview in USD) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400 flex justify-between">
+            <span>💼 帳戶總淨值 (USD 折算)</span>
+          </div>
+          <div id="kpi-net-worth" class="text-2xl font-bold text-white mt-2">$0.00</div>
+          <div id="kpi-total-return" class="text-xs text-emerald-400 mt-1">總報酬率: 0.00%</div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400">📈 持倉股票總市值 (USD)</div>
+          <div id="kpi-market-value" class="text-2xl font-bold text-white mt-2">$0.00</div>
+          <div id="kpi-invested-ratio" class="text-xs text-slate-400 mt-1">資金使用率: 0.00%</div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400">💵 可用現金 (USD)</div>
+          <div id="kpi-cash" class="text-2xl font-bold text-sky-400 mt-2">$0.00</div>
+          <div id="kpi-cash-ratio" class="text-xs text-slate-400 mt-1">現金比例: 100.00%</div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400">⚠️ 總風險曝險 (全觸及止損)</div>
+          <div id="kpi-total-risk" class="text-2xl font-bold text-amber-400 mt-2">0.00%</div>
+          <div id="kpi-total-risk-usd" class="text-xs text-slate-400 mt-1">潛在止損虧損: $0.00</div>
+        </div>
+      </div>
+
+      <!-- Second Row KPI Cards (P&L) -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="glass-card rounded-xl p-4 flex justify-between items-center">
+          <div>
+            <div class="text-xs text-slate-400">🎯 目前投入本金 (含買入手續費)</div>
+            <div id="kpi-cost-basis" class="text-xl font-bold text-white mt-1">$0.00</div>
+          </div>
+          <span class="text-2xl">🧱</span>
+        </div>
+
+        <div class="glass-card rounded-xl p-4 flex justify-between items-center">
+          <div>
+            <div class="text-xs text-slate-400">📊 整體未實現盈虧 (USD)</div>
+            <div id="kpi-unrealized-pnl" class="text-xl font-bold text-slate-200 mt-1">$0.00</div>
+          </div>
+          <span class="text-2xl">📡</span>
+        </div>
+
+        <div class="glass-card rounded-xl p-4 flex justify-between items-center">
+          <div>
+            <div class="text-xs text-slate-400">🏆 歷史已實現淨盈虧 (扣費後 USD)</div>
+            <div id="kpi-realized-pnl" class="text-xl font-bold text-slate-200 mt-1">$0.00</div>
+          </div>
+          <span class="text-2xl">🏅</span>
+        </div>
+      </div>
+
+      <!-- Charts & Trade Stats -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Asset Allocation Chart -->
+        <div class="glass-card rounded-xl p-5 flex flex-col">
+          <h3 class="text-sm font-semibold text-white mb-4">🌐 資產配置與板塊佔比</h3>
+          <div class="relative h-60 flex items-center justify-center">
+            <canvas id="allocationChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Trade Performance Metrics -->
+        <div class="glass-card rounded-xl p-5 lg:col-span-2 flex flex-col justify-between">
+          <div>
+            <h3 class="text-sm font-semibold text-white mb-4">🧠 歷史平倉統計與紀律執行力</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-5">
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">總平倉筆數</div>
+                <div id="stat-closed-count" class="text-lg font-bold text-white mt-0.5">0</div>
+              </div>
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">勝率 (Win Rate)</div>
+                <div id="stat-win-rate" class="text-lg font-bold text-sky-400 mt-0.5">0.0%</div>
+              </div>
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">平均實際 R 倍數</div>
+                <div id="stat-avg-r" class="text-lg font-bold text-emerald-400 mt-0.5">0.00 R</div>
+              </div>
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">平均獲利 %</div>
+                <div id="stat-avg-win" class="text-lg font-bold text-emerald-400 mt-0.5">0.00%</div>
+              </div>
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">平均虧損 %</div>
+                <div id="stat-avg-loss" class="text-lg font-bold text-rose-400 mt-0.5">0.00%</div>
+              </div>
+              <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-800">
+                <div class="text-xs text-slate-400">獲利因子 (Profit Factor)</div>
+                <div id="stat-pf" class="text-lg font-bold text-amber-400 mt-0.5">0.00</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Discipline Breakdown Table -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="pb-2">紀律執行分類</th>
+                  <th class="pb-2 text-right">筆數</th>
+                  <th class="pb-2 text-right">勝率</th>
+                  <th class="pb-2 text-right">總已實現盈虧 (USD)</th>
+                </tr>
+              </thead>
+              <tbody id="discipline-table-body" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Setup Breakdown & Sector Table -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="glass-card rounded-xl p-5">
+          <h3 class="text-sm font-semibold text-white mb-3">🎯 按「進場型態」績效拆解</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="pb-2">進場型態</th>
+                  <th class="pb-2 text-right">筆數</th>
+                  <th class="pb-2 text-right">勝率</th>
+                  <th class="pb-2 text-right">平均報酬</th>
+                  <th class="pb-2 text-right">已實現盈虧</th>
+                </tr>
+              </thead>
+              <tbody id="setup-table-body" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+          <div class="mt-4 p-3 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-400 space-y-1">
+            <p class="text-amber-400 font-medium">💡 長倉波段覆盤提示：</p>
+            <p>• 優先加碼勝率與盈虧比俱佳的高期望值型態（如站穩 EMA 20、突破前高）。</p>
+            <p>• 若特定型態勝率低於 40% 且持續虧損，應嚴格暫停使用。</p>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-xl p-5">
+          <h3 class="text-sm font-semibold text-white mb-3">🏭 產業板塊市值與歷史績效 (USD 折算)</h3>
+          <div class="overflow-x-auto max-h-80">
+            <table class="w-full text-left text-xs">
+              <thead class="sticky top-0 bg-slate-900">
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="py-2">產業板塊</th>
+                  <th class="py-2 text-right">目前市值</th>
+                  <th class="py-2 text-right">佔淨值</th>
+                  <th class="py-2 text-right">歷史已實現盈虧</th>
+                </tr>
+              </thead>
+              <tbody id="sector-table-body" class="divide-y divide-slate-800/60"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: HOLDINGS ==================== -->
+    <section id="view-holdings" class="hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-white">📈 持倉看板與風控監控</h2>
+          <p class="text-xs text-slate-400">自動識別美股 (USD) 與港股 (.HK / HKG: 轉 HKD)，單筆 1R 風險超過總淨值 2% 自動亮紅預警。</p>
+        </div>
+        <button onclick="openHoldingModal()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition shadow">
+          ➕ 新增持倉
+        </button>
+      </div>
+
+      <div class="glass-card rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs whitespace-nowrap">
+            <thead class="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-3">風控燈號</th>
+                <th class="py-3 px-3">代號 (幣別)</th>
+                <th class="py-3 px-3">板塊 / 型態</th>
+                <th class="py-3 px-3 text-right">股數</th>
+                <th class="py-3 px-3 text-right">買入均價</th>
+                <th class="py-3 px-3 text-right">現價 (可改)</th>
+                <th class="py-3 px-3 text-right">目標價</th>
+                <th class="py-3 px-3 text-right">初始 / 移動止損</th>
+                <th class="py-3 px-3 text-right">距止損 %</th>
+                <th class="py-3 px-3 text-right">1R 風險 (USD)</th>
+                <th class="py-3 px-3 text-right">未實現盈虧</th>
+                <th class="py-3 px-3 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="holdings-table-body" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: JOURNAL ==================== -->
+    <section id="view-journal" class="hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-white">📝 IFZ 交易日記與結構化覆盤</h2>
+          <p class="text-xs text-slate-400">內建老虎證券雙邊佣金/平台費/印花稅自動估算，精準計算扣除手續費後的淨盈虧與實際 R 倍數。</p>
+        </div>
+        <button onclick="openJournalModal()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium transition shadow">
+          ➕ 新增平倉紀錄
+        </button>
+      </div>
+
+      <div class="glass-card rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs whitespace-nowrap">
+            <thead class="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-3">代號</th>
+                <th class="py-3 px-3">板塊 / 型態</th>
+                <th class="py-3 px-3">進出場日期 (天數)</th>
+                <th class="py-3 px-3 text-right">股數</th>
+                <th class="py-3 px-3 text-right">買入 → 賣出</th>
+                <th class="py-3 px-3 text-right">雙邊費用</th>
+                <th class="py-3 px-3 text-right">已實現淨盈虧</th>
+                <th class="py-3 px-3 text-right">報酬率 %</th>
+                <th class="py-3 px-3 text-right">實際 R 倍數</th>
+                <th class="py-3 px-3">出場原因 / 紀律</th>
+                <th class="py-3 px-3 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="journal-table-body" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: CASHFLOW ==================== -->
+    <section id="view-cashflow" class="hidden space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-white">💰 資金流水帳 (USD 基準)</h2>
+          <p class="text-xs text-slate-400">入金與股息請填「正數」，出金與額外費用請填「負數」（填反系統會自動標紅提醒）。</p>
+        </div>
+        <button onclick="openCashflowModal()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium transition shadow">
+          ➕ 新增資金紀錄
+        </button>
+      </div>
+
+      <div class="glass-card rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs whitespace-nowrap">
+            <thead class="bg-slate-900/90 text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-3 px-4">日期 (Date)</th>
+                <th class="py-3 px-4">類別 (Category)</th>
+                <th class="py-3 px-4 text-right">金額 (USD)</th>
+                <th class="py-3 px-4">備註說明 (Notes)</th>
+                <th class="py-3 px-4 text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="cashflow-table-body" class="divide-y divide-slate-800"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: SETTINGS & GUIDE ==================== -->
+    <section id="view-settings" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Tiger Brokers Fee & FX Config -->
+        <div class="glass-card rounded-xl p-5 space-y-4">
+          <h3 class="text-base font-bold text-amber-400">🐯 老虎證券 (Tiger Brokers) 費率與匯率設定</h3>
+          <p class="text-xs text-slate-400">系統新增持倉或平倉時，會自動根據以下費率估算買賣雙邊費用（亦可隨時手動微調）：</p>
+
+          <div class="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label class="block text-slate-300 mb-1">USD / HKD 換算匯率</label>
+              <input type="number" step="0.001" id="cfg-fx" class="w-full rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-300 mb-1">美股單邊最低總費用 (USD)</label>
+              <input type="number" step="0.01" id="cfg-us-min" class="w-full rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-300 mb-1">美股每股佣金+平台費 (USD)</label>
+              <input type="number" step="0.0001" id="cfg-us-pershare" class="w-full rounded-lg p-2" />
+            </div>
+            <div>
+              <label class="block text-slate-300 mb-1">港股單邊平台費 (HKD)</label>
+              <input type="number" step="1" id="cfg-hk-platform" class="w-full rounded-lg p-2" />
+            </div>
+          </div>
+          <div class="p-3 rounded-lg bg-slate-900/90 border border-slate-800 text-[11px] text-slate-400 space-y-1">
+            <p>• <strong>美股預設公式</strong>：買入 = max(股數 × $0.0099, $1.99)；賣出額外加計 SEC 規費與 FINRA TAF 交易活動費。</p>
+            <p>• <strong>港股預設公式</strong>：佣金 0.03% (最低 HK$3) + 平台費 HK$15 + 印花稅 0.1% (無條件進位至元) + 證監會/港交所徵費約 0.0085%。</p>
+            <p>• <strong>代號識別規則</strong>：輸入純英文字母（如 <code class="text-sky-300">NVDA</code>、<code class="text-sky-300">QQQM</code>）視為美股 USD；輸入 <code class="text-amber-300">0700.HK</code> 或 <code class="text-amber-300">HKG:2388</code> 自動識別為港股 HKD 並折算 USD 計入總淨值。</p>
+          </div>
+
+          <hr class="border-slate-800" />
+
+          <h3 class="text-base font-bold text-white">⚙️ 下拉選單參數設定</h3>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">產業板塊 (Sectors)</label>
+            <textarea id="cfg-sectors" rows="4" class="w-full rounded-lg p-2.5 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">進場型態 (Setups)</label>
+            <textarea id="cfg-setups" rows="3" class="w-full rounded-lg p-2.5 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-300 mb-1">出場原因 (Exit Reasons)</label>
+            <textarea id="cfg-reasons" rows="3" class="w-full rounded-lg p-2.5 text-xs"></textarea>
+          </div>
+          <div class="flex justify-between items-center pt-2">
+            <button onclick="resetDefaultData()" class="px-3 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-800 text-xs">
+              🗑️ 重置為初始示範數據
+            </button>
+            <button onclick="saveSettings()" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium">
+              💾 儲存所有設定
+            </button>
+          </div>
+        </div>
+
+        <!-- Signal Guide -->
+        <div class="glass-card rounded-xl p-5 space-y-4">
+          <h3 class="text-base font-bold text-white">📖 IFZ 狀態燈號與風控紀律指南</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="text-slate-400 border-b border-slate-800">
+                  <th class="pb-2">狀態燈號</th>
+                  <th class="pb-2">觸發條件</th>
+                  <th class="pb-2">建議操作策略</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800">
+                <tr>
+                  <td class="py-2.5 font-medium text-emerald-400">🟢 達標停利</td>
+                  <td class="py-2.5 text-slate-300">現價 >= 目標價</td>
+                  <td class="py-2.5 text-slate-400">分批停利或上移移動止損鎖定獲利</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 font-medium text-amber-300">🟡 安全持有</td>
+                  <td class="py-2.5 text-slate-300">止損 < 現價 < 目標價</td>
+                  <td class="py-2.5 text-slate-400">按原計畫持有，耐心等待走勢發展</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 font-medium text-yellow-400">🟡 持有中（未設目標）</td>
+                  <td class="py-2.5 text-slate-300">現價 > 止損且無目標價</td>
+                  <td class="py-2.5 text-slate-400">以技術移動止損追蹤趨勢，讓利潤奔跑</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 font-medium text-rose-500">🔴 觸及止損</td>
+                  <td class="py-2.5 text-slate-300">現價 <= 最新止損價</td>
+                  <td class="py-2.5 text-rose-300 font-medium">立即無條件平倉出場，絕不猶豫！</td>
+                </tr>
+                <tr>
+                  <td class="py-2.5 font-medium text-orange-400">⚠️ 未設止損</td>
+                  <td class="py-2.5 text-slate-300">初始止損欄位留空/為0</td>
+                  <td class="py-2.5 text-slate-400">立即補填初始止損價，啟動系統風控</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="p-3.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs text-slate-300 space-y-2">
+            <p class="font-semibold text-sky-400">💡 網頁版跨裝置同步說明：</p>
+            <p>1. 所有資料預設儲存在瀏覽器 <code class="text-sky-300">localStorage</code>，關閉網頁不會遺失。</p>
+            <p>2. 若要在手機與電腦之間同步，可點擊右上角「☁️ 雲端 / 備份」使用 JSON 檔案匯出/匯入，或部署隨附的 <code class="text-sky-300">gas_sync.gs</code> 到 Google Apps Script 實現一鍵雲端同步。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- Holding Modal -->
+  <div id="holdingModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 id="holdingModalTitle" class="text-base font-bold text-white">新增持倉</h3>
+        <button onclick="closeModal('holdingModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <form id="holdingForm" onsubmit="saveHolding(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="h-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">股票代號 (美股 NVDA / 港股 0700.HK) *</label>
+            <input type="text" id="h-ticker" required oninput="autoCalcHoldingBuyFee()" placeholder="如: NVDA 或 0700.HK" class="w-full rounded-lg p-2 uppercase" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">進場日期</label>
+            <input type="date" id="h-date" required class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">產業板塊</label>
+            <select id="h-sector" class="w-full rounded-lg p-2"></select>
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">進場型態</label>
+            <select id="h-setup" class="w-full rounded-lg p-2"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">持有股數 *</label>
+            <input type="number" step="any" id="h-shares" required oninput="autoCalcHoldingBuyFee()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">買入均價 (原幣) *</label>
+            <input type="number" step="any" id="h-cost" required oninput="autoCalcHoldingBuyFee()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">目前市價 (留空自動抓)</label>
+            <input type="number" step="any" id="h-price" placeholder="自動" class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">目標價 (選填)</label>
+            <input type="number" step="any" id="h-target" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">初始止損 (1R基準)</label>
+            <input type="number" step="any" id="h-sl" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">最新移動止損</label>
+            <input type="number" step="any" id="h-tsl" placeholder="技術移動止損" class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">🐯 老虎買入手續費預估 (原幣，可手動修改)</label>
+          <input type="number" step="any" id="h-buy-fee" value="0" class="w-full rounded-lg p-2 text-amber-300" />
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeModal('holdingModal')" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">儲存持倉</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Close Position (One-Click Transfer to Journal) Modal -->
+  <div id="closePosModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">⚡ 一鍵平倉轉入交易日記</h3>
+        <button onclick="closeModal('closePosModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <form id="closePosForm" onsubmit="confirmClosePosition(event)" class="space-y-3 text-xs">
+        <input type="hidden" id="cp-holding-id" />
+        <div class="p-3 rounded-lg bg-slate-900 border border-slate-800 flex justify-between">
+          <span>股票代號：<strong id="cp-ticker-display" class="text-sky-400"></strong></span>
+          <span>持有股數：<strong id="cp-max-shares" class="text-white"></strong></span>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">平倉股數 (支援部分減倉) *</label>
+            <input type="number" step="any" id="cp-shares" required oninput="autoCalcCloseFees()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">出場日期 *</label>
+            <input type="date" id="cp-exit-date" required class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">賣出均價 (原幣) *</label>
+            <input type="number" step="any" id="cp-exit-price" required oninput="autoCalcCloseFees()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">🐯 買+賣雙邊總費用 (原幣)</label>
+            <input type="number" step="any" id="cp-fees" value="0" class="w-full rounded-lg p-2 text-amber-300" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">出場原因</label>
+            <select id="cp-reason" class="w-full rounded-lg p-2"></select>
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">紀律執行</label>
+            <select id="cp-discipline" class="w-full rounded-lg p-2">
+              <option value="✅ 按計畫執行">✅ 按計畫執行</option>
+              <option value="⚠️ 違背紀律">⚠️ 違背紀律</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">覆盤檢討筆記</label>
+          <textarea id="cp-notes" rows="2" placeholder="記錄進出場邏輯、情緒或改進點..." class="w-full rounded-lg p-2"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeModal('closePosModal')" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">確認平倉並寫入日記</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Journal Add Modal -->
+  <div id="journalModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">📝 新增已平倉交易紀錄</h3>
+        <button onclick="closeModal('journalModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <form id="journalForm" onsubmit="saveJournal(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">股票代號 *</label>
+            <input type="text" id="j-ticker" required oninput="autoCalcJournalFees()" class="w-full rounded-lg p-2 uppercase" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">平倉股數 *</label>
+            <input type="number" step="any" id="j-shares" required oninput="autoCalcJournalFees()" class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">產業板塊</label>
+            <select id="j-sector" class="w-full rounded-lg p-2"></select>
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">進場型態</label>
+            <select id="j-setup" class="w-full rounded-lg p-2"></select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">進場日期 *</label>
+            <input type="date" id="j-entry-date" required class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">出場日期 *</label>
+            <input type="date" id="j-exit-date" required class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">買入均價 *</label>
+            <input type="number" step="any" id="j-cost" required oninput="autoCalcJournalFees()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">賣出均價 *</label>
+            <input type="number" step="any" id="j-exit-price" required oninput="autoCalcJournalFees()" class="w-full rounded-lg p-2" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">初始止損 (算R倍數)</label>
+            <input type="number" step="any" id="j-sl" class="w-full rounded-lg p-2" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-slate-300 mb-1">🐯 雙邊總費用 (原幣)</label>
+            <input type="number" step="any" id="j-fees" value="0" class="w-full rounded-lg p-2 text-amber-300" />
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">出場原因</label>
+            <select id="j-reason" class="w-full rounded-lg p-2"></select>
+          </div>
+          <div>
+            <label class="block text-slate-300 mb-1">紀律執行</label>
+            <select id="j-discipline" class="w-full rounded-lg p-2">
+              <option value="✅ 按計畫執行">✅ 按計畫執行</option>
+              <option value="⚠️ 違背紀律">⚠️ 違背紀律</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">覆盤檢討筆記</label>
+          <textarea id="j-notes" rows="2" class="w-full rounded-lg p-2"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeModal('journalModal')" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">儲存紀錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Cashflow Modal -->
+  <div id="cashflowModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="glass-card rounded-2xl max-w-md w-full p-6 space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">💰 新增資金流水紀錄</h3>
+        <button onclick="closeModal('cashflowModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <form id="cashflowForm" onsubmit="saveCashflow(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1">日期 *</label>
+          <input type="date" id="c-date" required class="w-full rounded-lg p-2" />
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">類別 *</label>
+          <select id="c-category" class="w-full rounded-lg p-2">
+            <option value="🟢 入金 (Deposit)">🟢 入金 (Deposit)</option>
+            <option value="🔴 出金 (Withdrawal)">🔴 出金 (Withdrawal)</option>
+            <option value="🔵 股息/利息 (Dividend)">🔵 股息/利息 (Dividend)</option>
+            <option value="🟠 手續費/稅項 (Fee/Tax)">🟠 手續費/稅項 (Fee/Tax)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">金額 USD (入金/股息填正數；出金/手續費填負數) *</label>
+          <input type="number" step="any" id="c-amount" required class="w-full rounded-lg p-2" />
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1">備註說明</label>
+          <input type="text" id="c-notes" placeholder="如：老虎證券美股帳戶入金 / QQQM 定投" class="w-full rounded-lg p-2" />
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="closeModal('cashflowModal')" class="px-4 py-2 rounded-lg bg-slate-800 text-slate-300">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">儲存紀錄</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Sync & Backup Modal -->
+  <div id="syncModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="glass-card rounded-2xl max-w-lg w-full p-6 space-y-4">
+      <div class="flex justify-between items-center border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">☁️ 跨裝置雲端同步與 JSON 備份</h3>
+        <button onclick="closeModal('syncModal')" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div class="space-y-4 text-xs">
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+          <div class="font-semibold text-sky-400">方案 A：Google Apps Script 免費雲端同步（手機/電腦互通）</div>
+          <p class="text-slate-400">貼上你的 GAS Web App URL，即可將所有持倉與交易日記同步到你的 Google Drive：</p>
+          <input type="url" id="gas-url" placeholder="https://script.google.com/macros/s/..../exec" class="w-full rounded-lg p-2" />
+          <div class="flex gap-2 pt-1">
+            <button onclick="saveGasUrl()" class="px-3 py-1.5 rounded bg-slate-700 hover:bg-slate-600 text-white">儲存網址</button>
+            <button onclick="pushToCloud()" class="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white">⬆️ 上傳覆蓋雲端</button>
+            <button onclick="pullFromCloud()" class="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white">⬇️ 從雲端下載</button>
+          </div>
+        </div>
+
+        <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
+          <div class="font-semibold text-amber-400">方案 B：本機 JSON 檔案匯出 / 匯入</div>
+          <div class="flex gap-2">
+            <button onclick="exportJSON()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white">📤 匯出備份 (.json)</button>
+            <label class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white cursor-pointer">
+              📥 匯入還原 (.json)
+              <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 bg-slate-800 border border-slate-700 text-white px-4 py-2.5 rounded-xl shadow-2xl text-xs font-medium hidden z-50 transition"></div>
+
+<script>
+// ==================== INITIAL DEFAULT STATE ====================
+const DEFAULT_STATE = {
+  tigerConfig: {
+    fxUsdHkd: 7.80,
+    usMinTotal: 1.99,       // $0.99 comm + $1.00 platform
+    usPerShareTotal: 0.0099,// $0.0049 comm + $0.005 platform
+    hkPlatform: 15.0        // HK$15 platform fee
+  },
+  settings: {
+    sectors: [
+      "半導體 (Semiconductors)",
+      "AI 基礎設施 (AI Infrastructure)",
+      "資訊科技 (Technology)",
+      "通訊服務 (Communication)",
+      "非必需消費 (Discretionary)",
+      "必需消費 (Staples)",
+      "醫療保健 (Health Care)",
+      "金融 (Financials)",
+      "工業 (Industrials)",
+      "房地產 (Real Estate)",
+      "原物料 (Materials)",
+      "能源 (Energy)",
+      "公用事業 (Utilities)"
+    ],
+    setups: [
+      "站穩 EMA 20",
+      "回踩 EMA 50",
+      "回踩 EMA 200",
+      "突破前高",
+      "杯柄型態 (Cup & Handle)",
+      "多頭旗形 (Bull Flag)",
+      "底部反轉",
+      "其他"
+    ],
+    reasons: [
+      "🎯 達標止盈",
+      "🛑 觸及止損",
+      "📈 移動止損出場",
+      "😰 提早情緒賣出",
+      "📅 避開財報/其他"
+    ]
+  },
+  cashflows: [
+    { id: 1, date: "2026-01-01", category: "🟢 入金 (Deposit)", amount: 50000, notes: "初始老虎證券建倉資金" },
+    { id: 2, date: "2026-03-15", category: "🟢 入金 (Deposit)", amount: 10000, notes: "每月固定加碼" },
+    { id: 3, date: "2026-05-10", category: "🔵 股息/利息 (Dividend)", amount: 250.5, notes: "TSM 季度配息" },
+    { id: 4, date: "2026-06-01", category: "🔴 出金 (Withdrawal)", amount: -5000, notes: "提出部分獲利" }
+  ],
+  holdings: [
+    {
+      id: 101,
+      ticker: "DIS",
+      sector: "通訊服務 (Communication)",
+      setup: "站穩 EMA 20",
+      date: "2026-11-20",
+      shares: 50,
+      cost: 112.00,
+      buyFee: 1.99,
+      price: 115.50,
+      target: 130.00,
+      sl: 105.00,
+      tsl: null
+    }
+  ],
+  journal: [],
+  gasUrl: ""
+};
+
+let appState = JSON.parse(localStorage.getItem("IFZ_PORTFOLIO_2_TIGER")) || JSON.parse(JSON.stringify(DEFAULT_STATE));
+if (!appState.tigerConfig) {
+  appState.tigerConfig = JSON.parse(JSON.stringify(DEFAULT_STATE.tigerConfig));
+}
+let allocationChartInstance = null;
+
+function saveState() {
+  localStorage.setItem("IFZ_PORTFOLIO_2_TIGER", JSON.stringify(appState));
+  renderAll();
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  setTimeout(() => el.classList.add("hidden"), 3000);
+}
+
+// ==================== TIGER BROKERS FEE & CURRENCY HELPERS ====================
+function isHKStock(ticker) {
+  const t = (ticker || "").trim().toUpperCase();
+  return t.endsWith(".HK") || t.startsWith("HKG:") || /^\d{4,5}$/.test(t);
+}
+
+function getFxDivider(ticker) {
+  return isHKStock(ticker) ? (Number(appState.tigerConfig.fxUsdHkd) || 7.80) : 1;
+}
+
+function getCurrencySymbol(ticker) {
+  return isHKStock(ticker) ? "HK$" : "$";
+}
+
+function estimateTigerOneSideFee(ticker, shares, price, isSell = false) {
+  const qty = Number(shares) || 0;
+  const px = Number(price) || 0;
+  if (qty <= 0 || px <= 0) return 0;
+
+  const cfg = appState.tigerConfig;
+  if (isHKStock(ticker)) {
+    const amount = qty * px;
+    const comm = Math.max(amount * 0.0003, 3.0);
+    const platform = Number(cfg.hkPlatform) || 15.0;
+    const stampDuty = Math.ceil(amount * 0.001); // 0.1% rounded up to nearest dollar
+    const levies = amount * 0.000085; // SFC + FRC + HKEX trading fee
+    return Number((comm + platform + stampDuty + levies).toFixed(2));
+  } else {
+    // US Stock
+    let base = Math.max(qty * (Number(cfg.usPerShareTotal) || 0.0099), Number(cfg.usMinTotal) || 1.99);
+    if (isSell) {
+      const amount = qty * px;
+      const taf = Math.min(Math.max(qty * 0.000166, 0.01), 8.30);
+      const sec = amount * 0.0000278;
+      base += taf + sec;
+    }
+    return Number(base.toFixed(2));
+  }
+}
+
+function autoCalcHoldingBuyFee() {
+  const ticker = document.getElementById("h-ticker").value;
+  const shares = document.getElementById("h-shares").value;
+  const cost = document.getElementById("h-cost").value;
+  document.getElementById("h-buy-fee").value = estimateTigerOneSideFee(ticker, shares, cost, false);
+}
+
+function autoCalcCloseFees() {
+  const id = Number(document.getElementById("cp-holding-id").value);
+  const h = appState.holdings.find(x => x.id === id);
+  if (!h) return;
+  const soldShares = Number(document.getElementById("cp-shares").value) || 0;
+  const exitPrice = Number(document.getElementById("cp-exit-price").value) || 0;
+  const proportionalBuyFee = (Number(h.buyFee) || estimateTigerOneSideFee(h.ticker, h.shares, h.cost, false)) * (soldShares / h.shares);
+  const sellFee = estimateTigerOneSideFee(h.ticker, soldShares, exitPrice, true);
+  document.getElementById("cp-fees").value = Number((proportionalBuyFee + sellFee).toFixed(2));
+}
+
+function autoCalcJournalFees() {
+  const ticker = document.getElementById("j-ticker").value;
+  const shares = document.getElementById("j-shares").value;
+  const cost = document.getElementById("j-cost").value;
+  const exitPrice = document.getElementById("j-exit-price").value;
+  const buyFee = estimateTigerOneSideFee(ticker, shares, cost, false);
+  const sellFee = estimateTigerOneSideFee(ticker, shares, exitPrice, true);
+  document.getElementById("j-fees").value = Number((buyFee + sellFee).toFixed(2));
+}
+
+function updateFxRate(val) {
+  const rate = parseFloat(val);
+  if (rate > 0) {
+    appState.tigerConfig.fxUsdHkd = rate;
+    saveState();
+    showToast(`💱 已更新 USD/HKD 匯率為 ${rate}`);
+  }
+}
+
+// ==================== NAVIGATION & MODALS ====================
+function switchTab(tabName) {
+  ["dashboard", "holdings", "journal", "cashflow", "settings"].forEach(t => {
+    document.getElementById(`view-${t}`).classList.add("hidden");
+    document.getElementById(`tab-${t}`).classList.remove("tab-active");
+  });
+  document.getElementById(`view-${tabName}`).classList.remove("hidden");
+  document.getElementById(`tab-${tabName}`).classList.add("tab-active");
+  if (tabName === "dashboard") renderDashboard();
+}
+
+function openModal(id) {
+  const m = document.getElementById(id);
+  m.classList.remove("hidden");
+  m.classList.add("flex");
+}
+
+function closeModal(id) {
+  const m = document.getElementById(id);
+  m.classList.add("hidden");
+  m.classList.remove("flex");
+}
+
+function populateSelects() {
+  const fill = (id, arr) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = arr.map(v => `<option value="${v}">${v}</option>`).join("");
+  };
+  fill("h-sector", appState.settings.sectors);
+  fill("h-setup", appState.settings.setups);
+  fill("j-sector", appState.settings.sectors);
+  fill("j-setup", appState.settings.setups);
+  fill("j-reason", appState.settings.reasons);
+  fill("cp-reason", appState.settings.reasons);
+}
+
+// ==================== CALCULATIONS (NORMALIZED TO USD) ====================
+function formatMoney(val, symbol = "$") {
+  const num = Number(val) || 0;
+  const sign = num < 0 ? "-" : "";
+  return `${sign}${symbol}${Math.abs(num).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function computeMetrics() {
+  let totalNetDeposit = 0;
+  let totalDividendAndFees = 0;
+  appState.cashflows.forEach(c => {
+    const amt = Number(c.amount) || 0;
+    if (c.category.includes("入金") || c.category.includes("出金")) {
+      totalNetDeposit += amt;
+    } else {
+      totalDividendAndFees += amt;
+    }
+  });
+
+  // Realized P&L (converted to USD)
+  let totalRealizedPnL = 0;
+  appState.journal.forEach(j => {
+    const fx = getFxDivider(j.ticker);
+    const pnlNative = (Number(j.exitPrice) - Number(j.cost)) * Number(j.shares) - (Number(j.fees) || 0);
+    totalRealizedPnL += pnlNative / fx;
+  });
+
+  // Holdings (converted to USD)
+  let totalCostBasis = 0;
+  let totalMarketValue = 0;
+  let totalUnrealizedPnL = 0;
+  let totalRiskUSD = 0;
+
+  appState.holdings.forEach(h => {
+    const fx = getFxDivider(h.ticker);
+    const shares = Number(h.shares) || 0;
+    const cost = Number(h.cost) || 0;
+    const buyFee = Number(h.buyFee) || 0;
+    const price = Number(h.price) || cost;
+    const activeSL = Number(h.tsl) > 0 ? Number(h.tsl) : (Number(h.sl) || 0);
+
+    const posCostUSD = (shares * cost + buyFee) / fx;
+    const posValUSD = (shares * price) / fx;
+    totalCostBasis += posCostUSD;
+    totalMarketValue += posValUSD;
+    totalUnrealizedPnL += (posValUSD - posCostUSD);
+
+    if (activeSL > 0 && price > activeSL) {
+      totalRiskUSD += ((price - activeSL) * shares) / fx;
+    }
+  });
+
+  const availableCash = totalNetDeposit + totalDividendAndFees + totalRealizedPnL - totalCostBasis;
+  const netWorth = availableCash + totalMarketValue;
+  const totalNetProfit = totalUnrealizedPnL + totalRealizedPnL + totalDividendAndFees;
+  const totalReturnPct = totalNetDeposit > 0 ? (totalNetProfit / totalNetDeposit) * 100 : 0;
+  const investedRatio = netWorth > 0 ? (totalMarketValue / netWorth) * 100 : 0;
+  const cashRatio = netWorth > 0 ? (availableCash / netWorth) * 100 : 100;
+  const totalRiskPct = netWorth > 0 ? (totalRiskUSD / netWorth) * 100 : 0;
+
+  return {
+    totalNetDeposit,
+    totalCostBasis,
+    totalMarketValue,
+    availableCash,
+    netWorth,
+    totalUnrealizedPnL,
+    totalRealizedPnL,
+    totalReturnPct,
+    investedRatio,
+    cashRatio,
+    totalRiskUSD,
+    totalRiskPct
+  };
+}
+
+// ==================== RENDER DASHBOARD ====================
+function renderDashboard() {
+  const m = computeMetrics();
+
+  document.getElementById("kpi-net-worth").textContent = formatMoney(m.netWorth);
+  const retEl = document.getElementById("kpi-total-return");
+  retEl.textContent = `總報酬率: ${m.totalReturnPct >= 0 ? "+" : ""}${m.totalReturnPct.toFixed(2)}%`;
+  retEl.className = `text-xs mt-1 ${m.totalReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+
+  document.getElementById("kpi-market-value").textContent = formatMoney(m.totalMarketValue);
+  document.getElementById("kpi-invested-ratio").textContent = `資金使用率: ${m.investedRatio.toFixed(2)}%`;
+
+  document.getElementById("kpi-cash").textContent = formatMoney(m.availableCash);
+  document.getElementById("kpi-cash-ratio").textContent = `現金比例: ${m.cashRatio.toFixed(2)}%`;
+
+  document.getElementById("kpi-total-risk").textContent = `${m.totalRiskPct.toFixed(2)}%`;
+  document.getElementById("kpi-total-risk-usd").textContent = `潛在止損虧損: ${formatMoney(m.totalRiskUSD)}`;
+
+  document.getElementById("kpi-cost-basis").textContent = formatMoney(m.totalCostBasis);
+
+  const uEl = document.getElementById("kpi-unrealized-pnl");
+  uEl.textContent = `${m.totalUnrealizedPnL >= 0 ? "+" : ""}${formatMoney(m.totalUnrealizedPnL)}`;
+  uEl.className = `text-xl font-bold mt-1 ${m.totalUnrealizedPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+
+  const rEl = document.getElementById("kpi-realized-pnl");
+  rEl.textContent = `${m.totalRealizedPnL >= 0 ? "+" : ""}${formatMoney(m.totalRealizedPnL)}`;
+  rEl.className = `text-xl font-bold mt-1 ${m.totalRealizedPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+
+  // Journal Analytics (USD normalized)
+  const trades = appState.journal.map(j => {
+    const fx = getFxDivider(j.ticker);
+    const shares = Number(j.shares) || 0;
+    const cost = Number(j.cost) || 0;
+    const exitPrice = Number(j.exitPrice) || 0;
+    const fees = Number(j.fees) || 0;
+    const sl = Number(j.sl) || 0;
+    const pnlUSD = ((exitPrice - cost) * shares - fees) / fx;
+    const retPct = cost > 0 ? (((exitPrice - cost) * shares - fees) / (cost * shares)) * 100 : 0;
+    const rMult = (sl > 0 && cost > sl) ? ((exitPrice - cost) / (cost - sl)) : null;
+    return { ...j, pnlUSD, retPct, rMult };
+  });
+
+  const wins = trades.filter(t => t.pnlUSD > 0);
+  const losses = trades.filter(t => t.pnlUSD <= 0);
+  const winRate = trades.length > 0 ? (wins.length / trades.length) * 100 : 0;
+  const avgWin = wins.length > 0 ? wins.reduce((a, b) => a + b.retPct, 0) / wins.length : 0;
+  const avgLoss = losses.length > 0 ? losses.reduce((a, b) => a + b.retPct, 0) / losses.length : 0;
+  const validRs = trades.filter(t => t.rMult !== null);
+  const avgR = validRs.length > 0 ? validRs.reduce((a, b) => a + b.rMult, 0) / validRs.length : 0;
+  const grossWin = wins.reduce((a, b) => a + b.pnlUSD, 0);
+  const grossLoss = Math.abs(losses.reduce((a, b) => a + b.pnlUSD, 0));
+  const pf = grossLoss > 0 ? (grossWin / grossLoss) : (grossWin > 0 ? 99.9 : 0);
+
+  document.getElementById("stat-closed-count").textContent = trades.length;
+  document.getElementById("stat-win-rate").textContent = `${winRate.toFixed(1)}%`;
+  document.getElementById("stat-avg-r").textContent = `${avgR.toFixed(2)} R`;
+  document.getElementById("stat-avg-win").textContent = `+${avgWin.toFixed(2)}%`;
+  document.getElementById("stat-avg-loss").textContent = `${avgLoss.toFixed(2)}%`;
+  document.getElementById("stat-pf").textContent = pf.toFixed(2);
+
+  // Discipline Table
+  const discCategories = ["✅ 按計畫執行", "⚠️ 違背紀律"];
+  document.getElementById("discipline-table-body").innerHTML = discCategories.map(cat => {
+    const sub = trades.filter(t => t.discipline === cat);
+    const subWins = sub.filter(t => t.pnlUSD > 0);
+    const wr = sub.length > 0 ? `${((subWins.length / sub.length) * 100).toFixed(1)}%` : "-";
+    const pnl = sub.reduce((a, b) => a + b.pnlUSD, 0);
+    return `
+      <tr>
+        <td class="py-2 font-medium">${cat}</td>
+        <td class="py-2 text-right">${sub.length}</td>
+        <td class="py-2 text-right">${wr}</td>
+        <td class="py-2 text-right font-medium ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatMoney(pnl)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  // Setup Table
+  document.getElementById("setup-table-body").innerHTML = appState.settings.setups.map(setup => {
+    const sub = trades.filter(t => t.setup === setup);
+    const subWins = sub.filter(t => t.pnlUSD > 0);
+    const wr = sub.length > 0 ? `${((subWins.length / sub.length) * 100).toFixed(1)}%` : "-";
+    const avgRet = sub.length > 0 ? `${(sub.reduce((a, b) => a + b.retPct, 0) / sub.length).toFixed(2)}%` : "-";
+    const pnl = sub.reduce((a, b) => a + b.pnlUSD, 0);
+    return `
+      <tr>
+        <td class="py-2 text-slate-200">${setup}</td>
+        <td class="py-2 text-right">${sub.length}</td>
+        <td class="py-2 text-right">${wr}</td>
+        <td class="py-2 text-right">${avgRet}</td>
+        <td class="py-2 text-right font-medium ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatMoney(pnl)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  // Sector Table & Chart Data
+  const chartLabels = ["💵 可用現金"];
+  const chartValues = [Math.max(0, m.availableCash)];
+  const chartColors = ["#38bdf8", "#10b981", "#818cf8", "#f59e0b", "#ec4899", "#14b8a6", "#f97316", "#6366f1", "#84cc16"];
+
+  const sectorRows = appState.settings.sectors.map(sec => {
+    const mvUSD = appState.holdings
+      .filter(h => h.sector === sec)
+      .reduce((acc, h) => acc + ((Number(h.shares) * (Number(h.price) || Number(h.cost))) / getFxDivider(h.ticker)), 0);
+    const rpnlUSD = trades
+      .filter(t => t.sector === sec)
+      .reduce((acc, t) => acc + t.pnlUSD, 0);
+    const pct = m.netWorth > 0 ? (mvUSD / m.netWorth) * 100 : 0;
+
+    if (mvUSD > 0) {
+      chartLabels.push(sec.split(" ")[0]);
+      chartValues.push(mvUSD);
+    }
+
+    return `
+      <tr>
+        <td class="py-2 text-slate-200">${sec}</td>
+        <td class="py-2 text-right">${formatMoney(mvUSD)}</td>
+        <td class="py-2 text-right">${pct.toFixed(2)}%</td>
+        <td class="py-2 text-right ${rpnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatMoney(rpnlUSD)}</td>
+      </tr>
+    `;
+  }).join("");
+
+  document.getElementById("sector-table-body").innerHTML = `
+    <tr class="bg-sky-950/30 font-medium">
+      <td class="py-2 text-sky-300">💵 可用現金</td>
+      <td class="py-2 text-right text-sky-300">${formatMoney(m.availableCash)}</td>
+      <td class="py-2 text-right text-sky-300">${m.cashRatio.toFixed(2)}%</td>
+      <td class="py-2 text-right text-slate-500">-</td>
+    </tr>
+    ${sectorRows}
+  `;
+
+  // Render Doughnut Chart
+  const ctx = document.getElementById("allocationChart").getContext("2d");
+  if (allocationChartInstance) allocationChartInstance.destroy();
+  allocationChartInstance = new Chart(ctx, {
+    type: "doughnut",
+    data: {
+      labels: chartLabels,
+      datasets: [{
+        data: chartValues,
+        backgroundColor: chartColors,
+        borderColor: "#0f172a",
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: {
+          position: "right",
+          labels: { color: "#cbd5e1", font: { size: 11 } }
+        }
+      }
+    }
+  });
+}
+
+// ==================== RENDER HOLDINGS ====================
+function getSignalBadge(price, cost, target, sl, tsl) {
+  const activeSL = Number(tsl) > 0 ? Number(tsl) : (Number(sl) || 0);
+  if (!activeSL || activeSL <= 0) {
+    return `<span class="px-2 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40 font-medium">⚠️ 未設止損</span>`;
+  }
+  if (price <= activeSL) {
+    return `<span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/50 font-bold animate-pulse">🔴 觸及止損</span>`;
+  }
+  if (Number(target) > 0 && price >= Number(target)) {
+    return `<span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-medium">🟢 達標停利</span>`;
+  }
+  if (!target || Number(target) <= 0) {
+    return `<span class="px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/40">🟡 持有中（未設目標）</span>`;
+  }
+  return `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-500/30">🟡 安全持有</span>`;
+}
+
+function renderHoldings() {
+  const m = computeMetrics();
+  const tbody = document.getElementById("holdings-table-body");
+
+  if (appState.holdings.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="12" class="py-8 text-center text-slate-500">目前無持倉紀錄，點擊右上角「➕ 新增持倉」建立第一筆交易</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = appState.holdings.map(h => {
+    const isHK = isHKStock(h.ticker);
+    const fx = getFxDivider(h.ticker);
+    const cur = getCurrencySymbol(h.ticker);
+
+    const shares = Number(h.shares);
+    const cost = Number(h.cost);
+    const buyFee = Number(h.buyFee) || 0;
+    const price = Number(h.price) || cost;
+    const target = Number(h.target) || 0;
+    const sl = Number(h.sl) || 0;
+    const tsl = Number(h.tsl) || 0;
+    const activeSL = tsl > 0 ? tsl : sl;
+
+    const pnlNative = (price - cost) * shares - buyFee;
+    const pnlPct = cost > 0 ? (pnlNative / (cost * shares)) * 100 : 0;
+    const distSLPct = (activeSL > 0 && price > 0) ? ((price - activeSL) / price) * 100 : null;
+    const riskUSD = (activeSL > 0 && price > activeSL) ? ((price - activeSL) * shares) / fx : 0;
+    const riskNetPct = m.netWorth > 0 ? (riskUSD / m.netWorth) * 100 : 0;
+
+    let distClass = "text-slate-300";
+    if (distSLPct !== null) {
+      if (distSLPct <= 5) distClass = "text-orange-400 font-bold";
+      else if (distSLPct <= 10) distClass = "text-yellow-300 font-medium";
+    }
+
+    const riskOverWarning = riskNetPct > 2 ? "text-rose-400 font-bold" : "text-slate-300";
+
+    return `
+      <tr class="hover:bg-slate-900/50 transition">
+        <td class="py-3 px-3">${getSignalBadge(price, cost, target, sl, tsl)}</td>
+        <td class="py-3 px-3">
+          <span class="font-bold text-white">${h.ticker}</span>
+          <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded ${isHK ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}">${isHK ? 'HKD' : 'USD'}</span>
+        </td>
+        <td class="py-3 px-3">
+          <div class="text-slate-200">${h.sector.split(" ")[0]}</div>
+          <div class="text-[11px] text-sky-400">${h.setup}</div>
+        </td>
+        <td class="py-3 px-3 text-right">${shares}</td>
+        <td class="py-3 px-3 text-right">${cur}${cost.toFixed(2)}</td>
+        <td class="py-3 px-3 text-right">
+          <input type="number" step="any" value="${price.toFixed(2)}" onchange="quickUpdatePrice(${h.id}, this.value)"
+            class="w-20 text-right rounded px-1.5 py-0.5 text-xs font-semibold text-sky-300" title="可直接修改現價" />
+        </td>
+        <td class="py-3 px-3 text-right text-slate-400">${target > 0 ? cur + target.toFixed(2) : "-"}</td>
+        <td class="py-3 px-3 text-right">
+          <div class="text-slate-400">${sl > 0 ? cur + sl.toFixed(2) : "-"}</div>
+          ${tsl > 0 ? `<div class="text-[11px] text-emerald-400">移: ${cur}${tsl.toFixed(2)}</div>` : ""}
+        </td>
+        <td class="py-3 px-3 text-right ${distClass}">${distSLPct !== null ? distSLPct.toFixed(2) + "%" : "-"}</td>
+        <td class="py-3 px-3 text-right ${riskOverWarning}">
+          ${formatMoney(riskUSD)}
+          <div class="text-[10px]">(${riskNetPct.toFixed(2)}%)</div>
+        </td>
+        <td class="py-3 px-3 text-right font-semibold ${pnlNative >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+          ${pnlNative >= 0 ? "+" : ""}${formatMoney(pnlNative, cur)}
+          <div class="text-[11px]">(${pnlPct >= 0 ? "+" : ""}${pnlPct.toFixed(2)}%)</div>
+        </td>
+        <td class="py-3 px-3 text-center space-x-1">
+          <button onclick="openClosePosModal(${h.id})" class="px-2 py-1 rounded bg-sky-600/30 hover:bg-sky-600 text-sky-300 hover:text-white transition" title="平倉並轉入交易日記">平倉</button>
+          <button onclick="editHolding(${h.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300" title="編輯">✏️</button>
+          <button onclick="deleteHolding(${h.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900 text-slate-400 hover:text-rose-200" title="刪除">🗑️</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function quickUpdatePrice(id, val) {
+  const h = appState.holdings.find(x => x.id === id);
+  if (h) {
+    h.price = parseFloat(val) || h.cost;
+    saveState();
+    showToast(`✅ 已更新 ${h.ticker} 現價為 ${getCurrencySymbol(h.ticker)}${h.price}`);
+  }
+}
+
+function openHoldingModal() {
+  document.getElementById("holdingForm").reset();
+  document.getElementById("h-id").value = "";
+  document.getElementById("h-date").value = new Date().toISOString().split("T")[0];
+  document.getElementById("h-buy-fee").value = "0";
+  document.getElementById("holdingModalTitle").textContent = "➕ 新增持倉";
+  openModal("holdingModal");
+}
+
+function editHolding(id) {
+  const h = appState.holdings.find(x => x.id === id);
+  if (!h) return;
+  document.getElementById("h-id").value = h.id;
+  document.getElementById("h-ticker").value = h.ticker;
+  document.getElementById("h-date").value = h.date;
+  document.getElementById("h-sector").value = h.sector;
+  document.getElementById("h-setup").value = h.setup;
+  document.getElementById("h-shares").value = h.shares;
+  document.getElementById("h-cost").value = h.cost;
+  document.getElementById("h-price").value = h.price || "";
+  document.getElementById("h-target").value = h.target || "";
+  document.getElementById("h-sl").value = h.sl || "";
+  document.getElementById("h-tsl").value = h.tsl || "";
+  document.getElementById("h-buy-fee").value = h.buyFee || 0;
+  document.getElementById("holdingModalTitle").textContent = `✏️ 編輯持倉 (${h.ticker})`;
+  openModal("holdingModal");
+}
+
+function saveHolding(e) {
+  e.preventDefault();
+  const id = document.getElementById("h-id").value;
+  const cost = parseFloat(document.getElementById("h-cost").value);
+  const priceInput = document.getElementById("h-price").value;
+  const data = {
+    id: id ? Number(id) : Date.now(),
+    ticker: document.getElementById("h-ticker").value.trim().toUpperCase(),
+    date: document.getElementById("h-date").value,
+    sector: document.getElementById("h-sector").value,
+    setup: document.getElementById("h-setup").value,
+    shares: parseFloat(document.getElementById("h-shares").value),
+    cost: cost,
+    buyFee: parseFloat(document.getElementById("h-buy-fee").value) || 0,
+    price: priceInput ? parseFloat(priceInput) : cost,
+    target: parseFloat(document.getElementById("h-target").value) || null,
+    sl: parseFloat(document.getElementById("h-sl").value) || null,
+    tsl: parseFloat(document.getElementById("h-tsl").value) || null
+  };
+
+  if (id) {
+    const idx = appState.holdings.findIndex(x => x.id === Number(id));
+    if (idx !== -1) appState.holdings[idx] = data;
+  } else {
+    appState.holdings.push(data);
+  }
+  closeModal("holdingModal");
+  saveState();
+  showToast(`✅ 已儲存 ${data.ticker} 持倉`);
+}
+
+function deleteHolding(id) {
+  if (!confirm("確定刪除此筆持倉？（若是賣出平倉，建議使用「平倉」按鈕自動轉入交易日記）")) return;
+  appState.holdings = appState.holdings.filter(x => x.id !== id);
+  saveState();
+}
+
+// ==================== ONE-CLICK CLOSE POSITION ====================
+function openClosePosModal(id) {
+  const h = appState.holdings.find(x => x.id === id);
+  if (!h) return;
+  document.getElementById("cp-holding-id").value = h.id;
+  document.getElementById("cp-ticker-display").textContent = h.ticker;
+  document.getElementById("cp-max-shares").textContent = h.shares;
+  document.getElementById("cp-shares").value = h.shares;
+  document.getElementById("cp-shares").max = h.shares;
+  document.getElementById("cp-exit-date").value = new Date().toISOString().split("T")[0];
+  document.getElementById("cp-exit-price").value = h.price || h.cost;
+  document.getElementById("cp-notes").value = "";
+  autoCalcCloseFees();
+  openModal("closePosModal");
+}
+
+function confirmClosePosition(e) {
+  e.preventDefault();
+  const id = Number(document.getElementById("cp-holding-id").value);
+  const h = appState.holdings.find(x => x.id === id);
+  if (!h) return;
+
+  const soldShares = parseFloat(document.getElementById("cp-shares").value);
+  const exitPrice = parseFloat(document.getElementById("cp-exit-price").value);
+  const exitDate = document.getElementById("cp-exit-date").value;
+  const fees = parseFloat(document.getElementById("cp-fees").value) || 0;
+
+  appState.journal.unshift({
+    id: Date.now(),
+    ticker: h.ticker,
+    sector: h.sector,
+    setup: h.setup,
+    entryDate: h.date,
+    exitDate: exitDate,
+    shares: soldShares,
+    cost: h.cost,
+    exitPrice: exitPrice,
+    sl: h.sl,
+    fees: fees,
+    reason: document.getElementById("cp-reason").value,
+    discipline: document.getElementById("cp-discipline").value,
+    notes: document.getElementById("cp-notes").value
+  });
+
+  if (soldShares >= h.shares) {
+    appState.holdings = appState.holdings.filter(x => x.id !== id);
+  } else {
+    const ratioLeft = (h.shares - soldShares) / h.shares;
+    h.buyFee = Number(((Number(h.buyFee) || 0) * ratioLeft).toFixed(2));
+    h.shares = Number((h.shares - soldShares).toFixed(6));
+  }
+
+  closeModal("closePosModal");
+  saveState();
+  showToast(`🎉 ${h.ticker} 已平倉並寫入交易日記（含雙邊費用結算）！`);
+}
+
+// ==================== RENDER JOURNAL ====================
+function renderJournal() {
+  const tbody = document.getElementById("journal-table-body");
+  if (appState.journal.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-500">尚無已平倉交易紀錄</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = appState.journal.map(j => {
+    const cur = getCurrencySymbol(j.ticker);
+    const shares = Number(j.shares);
+    const cost = Number(j.cost);
+    const exitPrice = Number(j.exitPrice);
+    const fees = Number(j.fees) || 0;
+    const sl = Number(j.sl) || 0;
+
+    const pnl = (exitPrice - cost) * shares - fees;
+    const retPct = cost > 0 ? (pnl / (cost * shares)) * 100 : 0;
+    const rMult = (sl > 0 && cost > sl) ? ((exitPrice - cost) / (cost - sl)) : null;
+
+    const d1 = new Date(j.entryDate);
+    const d2 = new Date(j.exitDate);
+    const daysHeld = Math.max(0, Math.round((d2 - d1) / (1000 * 60 * 60 * 24)));
+
+    return `
+      <tr class="hover:bg-slate-900/50 transition">
+        <td class="py-3 px-3 font-bold text-white">${j.ticker}</td>
+        <td class="py-3 px-3">
+          <div class="text-slate-200">${j.sector.split(" ")[0]}</div>
+          <div class="text-[11px] text-sky-400">${j.setup}</div>
+        </td>
+        <td class="py-3 px-3 text-slate-300">
+          ${j.entryDate} → ${j.exitDate}
+          <span class="text-slate-500 ml-1">(${daysHeld}天)</span>
+        </td>
+        <td class="py-3 px-3 text-right">${shares}</td>
+        <td class="py-3 px-3 text-right">${cur}${cost.toFixed(2)} → ${cur}${exitPrice.toFixed(2)}</td>
+        <td class="py-3 px-3 text-right text-amber-300/90">${formatMoney(fees, cur)}</td>
+        <td class="py-3 px-3 text-right font-semibold ${pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+          ${pnl >= 0 ? "+" : ""}${formatMoney(pnl, cur)}
+        </td>
+        <td class="py-3 px-3 text-right ${retPct >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+          ${retPct >= 0 ? "+" : ""}${retPct.toFixed(2)}%
+        </td>
+        <td class="py-3 px-3 text-right font-medium ${rMult !== null ? (rMult >= 0 ? 'text-emerald-400' : 'text-rose-400') : 'text-slate-500'}">
+          ${rMult !== null ? rMult.toFixed(2) + " R" : "-"}
+        </td>
+        <td class="py-3 px-3">
+          <div class="text-slate-300">${j.reason}</div>
+          <div class="text-[11px]">${j.discipline}</div>
+        </td>
+        <td class="py-3 px-3 text-center">
+          <button onclick="deleteJournal(${j.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900 text-slate-400 hover:text-rose-200">🗑️</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function openJournalModal() {
+  document.getElementById("journalForm").reset();
+  const today = new Date().toISOString().split("T")[0];
+  document.getElementById("j-entry-date").value = today;
+  document.getElementById("j-exit-date").value = today;
+  openModal("journalModal");
+}
+
+function saveJournal(e) {
+  e.preventDefault();
+  appState.journal.unshift({
+    id: Date.now(),
+    ticker: document.getElementById("j-ticker").value.trim().toUpperCase(),
+    shares: parseFloat(document.getElementById("j-shares").value),
+    sector: document.getElementById("j-sector").value,
+    setup: document.getElementById("j-setup").value,
+    entryDate: document.getElementById("j-entry-date").value,
+    exitDate: document.getElementById("j-exit-date").value,
+    cost: parseFloat(document.getElementById("j-cost").value),
+    exitPrice: parseFloat(document.getElementById("j-exit-price").value),
+    sl: parseFloat(document.getElementById("j-sl").value) || null,
+    fees: parseFloat(document.getElementById("j-fees").value) || 0,
+    reason: document.getElementById("j-reason").value,
+    discipline: document.getElementById("j-discipline").value,
+    notes: document.getElementById("j-notes").value
+  });
+  closeModal("journalModal");
+  saveState();
+  showToast("✅ 已新增交易日記紀錄");
+}
+
+function deleteJournal(id) {
+  if (!confirm("確定刪除此筆交易日記？")) return;
+  appState.journal = appState.journal.filter(x => x.id !== id);
+  saveState();
+}
+
+// ==================== RENDER CASHFLOW ====================
+function renderCashflow() {
+  const tbody = document.getElementById("cashflow-table-body");
+  tbody.innerHTML = appState.cashflows.map(c => {
+    const amt = Number(c.amount);
+    const isInflow = c.category.includes("入金") || c.category.includes("股息");
+    const isSignWrong = (isInflow && amt < 0) || (!isInflow && amt > 0);
+    return `
+      <tr class="${isSignWrong ? 'bg-rose-950/50 text-rose-200' : 'hover:bg-slate-900/50'} transition">
+        <td class="py-3 px-4">${c.date}</td>
+        <td class="py-3 px-4">${c.category} ${isSignWrong ? '<span class="text-[10px] bg-rose-600 text-white px-1.5 py-0.5 rounded ml-1">正負號填反</span>' : ''}</td>
+        <td class="py-3 px-4 text-right font-semibold ${amt >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${amt >= 0 ? "+" : ""}${formatMoney(amt)}</td>
+        <td class="py-3 px-4 text-slate-300">${c.notes || ""}</td>
+        <td class="py-3 px-4 text-center">
+          <button onclick="deleteCashflow(${c.id})" class="px-2 py-1 rounded bg-slate-800 hover:bg-rose-900 text-slate-400 hover:text-rose-200">🗑️</button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function openCashflowModal() {
+  document.getElementById("cashflowForm").reset();
+  document.getElementById("c-date").value = new Date().toISOString().split("T")[0];
+  openModal("cashflowModal");
+}
+
+function saveCashflow(e) {
+  e.preventDefault();
+  appState.cashflows.push({
+    id: Date.now(),
+    date: document.getElementById("c-date").value,
+    category: document.getElementById("c-category").value,
+    amount: parseFloat(document.getElementById("c-amount").value),
+    notes: document.getElementById("c-notes").value
+  });
+  closeModal("cashflowModal");
+  saveState();
+  showToast("✅ 已新增資金流水紀錄");
+}
+
+function deleteCashflow(id) {
+  if (!confirm("確定刪除此筆資金紀錄？")) return;
+  appState.cashflows = appState.cashflows.filter(x => x.id !== id);
+  saveState();
+}
+
+// ==================== LIVE QUOTES FETCHING ====================
+async function fetchAllQuotes() {
+  if (appState.holdings.length === 0) {
+    showToast("目前沒有持倉需要更新報價");
+    return;
+  }
+  const btn = document.getElementById("btnRefresh");
+  btn.disabled = true;
+  document.getElementById("refreshIcon").textContent = "⏳";
+
+  let updatedCount = 0;
+  for (const h of appState.holdings) {
+    let sym = h.ticker.trim().toUpperCase();
+    if (sym.startsWith("HKG:")) {
+      sym = sym.replace("HKG:", "").padStart(4, "0") + ".HK";
+    } else if (/^\d{4,5}$/.test(sym)) {
+      sym = sym.padStart(4, "0") + ".HK";
+    }
+    try {
+      const targetUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1d&range=1d`;
+      const proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(targetUrl)}`;
+      const res = await fetch(proxyUrl);
+      const wrapper = await res.json();
+      const data = JSON.parse(wrapper.contents);
+      const price = data?.chart?.result?.[0]?.meta?.regularMarketPrice;
+      if (price && !isNaN(price)) {
+        h.price = Number(price);
+        updatedCount++;
+      }
+    } catch (err) {
+      console.warn("Quote fetch failed for", sym, err);
+    }
+  }
+
+  btn.disabled = false;
+  document.getElementById("refreshIcon").textContent = "🔄";
+  saveState();
+  showToast(updatedCount > 0 ? `✅ 成功更新 ${updatedCount} 檔股票即時報價！` : "⚠️ 報價接口繁忙，可直接在持倉表格修改現價");
+}
+
+// ==================== SETTINGS & CLOUD SYNC ====================
+function renderSettings() {
+  document.getElementById("nav-fx-rate").value = appState.tigerConfig.fxUsdHkd;
+  document.getElementById("cfg-fx").value = appState.tigerConfig.fxUsdHkd;
+  document.getElementById("cfg-us-min").value = appState.tigerConfig.usMinTotal;
+  document.getElementById("cfg-us-pershare").value = appState.tigerConfig.usPerShareTotal;
+  document.getElementById("cfg-hk-platform").value = appState.tigerConfig.hkPlatform;
+
+  document.getElementById("cfg-sectors").value = appState.settings.sectors.join("\n");
+  document.getElementById("cfg-setups").value = appState.settings.setups.join("\n");
+  document.getElementById("cfg-reasons").value = appState.settings.reasons.join("\n");
+  document.getElementById("gas-url").value = appState.gasUrl || "";
+}
+
+function saveSettings() {
+  const parseLines = id => document.getElementById(id).value.split("\n").map(s => s.trim()).filter(Boolean);
+  appState.tigerConfig.fxUsdHkd = parseFloat(document.getElementById("cfg-fx").value) || 7.80;
+  appState.tigerConfig.usMinTotal = parseFloat(document.getElementById("cfg-us-min").value) || 1.99;
+  appState.tigerConfig.usPerShareTotal = parseFloat(document.getElementById("cfg-us-pershare").value) || 0.0099;
+  appState.tigerConfig.hkPlatform = parseFloat(document.getElementById("cfg-hk-platform").value) || 15.0;
+
+  appState.settings.sectors = parseLines("cfg-sectors");
+  appState.settings.setups = parseLines("cfg-setups");
+  appState.settings.reasons = parseLines("cfg-reasons");
+  populateSelects();
+  saveState();
+  showToast("✅ 老虎費率與參數設定已儲存");
+}
+
+function resetDefaultData() {
+  if (!confirm("⚠️ 確定重置所有數據為初始示範狀態？建議先匯出 JSON 備份！")) return;
+  appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+  populateSelects();
+  saveState();
+  showToast("🔄 已重置為初始示範數據");
+}
+
+function saveGasUrl() {
+  appState.gasUrl = document.getElementById("gas-url").value.trim();
+  saveState();
+  showToast("✅ 已儲存 Google Apps Script 同步網址");
+}
+
+async function pushToCloud() {
+  if (!appState.gasUrl) return alert("請先貼上 Google Apps Script Web App URL");
+  try {
+    await fetch(appState.gasUrl, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(appState)
+    });
+    showToast("☁️ 已發送資料至 Google 雲端！");
+  } catch (e) {
+    alert("上傳失敗：" + e.message);
+  }
+}
+
+async function pullFromCloud() {
+  if (!appState.gasUrl) return alert("請先貼上 Google Apps Script Web App URL");
+  try {
+    const res = await fetch(appState.gasUrl);
+    const data = await res.json();
+    if (data && data.holdings) {
+      appState = data;
+      if (!appState.tigerConfig) appState.tigerConfig = JSON.parse(JSON.stringify(DEFAULT_STATE.tigerConfig));
+      populateSelects();
+      saveState();
+      showToast("⬇️ 已成功從雲端載入最新紀錄！");
+    } else {
+      alert("雲端尚無有效備份資料");
+    }
+  } catch (e) {
+    alert("下載失敗，請確認 GAS 權限設為「所有人 (Anyone)」：" + e.message);
+  }
+}
+
+function exportJSON() {
+  const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `IFZ_Tiger_Portfolio_Backup_${new Date().toISOString().split("T")[0]}.json`;
+  a.click();
+}
+
+function importJSON(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      if (parsed.holdings && parsed.cashflows) {
+        appState = parsed;
+        if (!appState.tigerConfig) appState.tigerConfig = JSON.parse(JSON.stringify(DEFAULT_STATE.tigerConfig));
+        populateSelects();
+        saveState();
+        closeModal("syncModal");
+        showToast("📥 備份檔案還原成功！");
+      } else {
+        alert("檔案格式不符");
+      }
+    } catch (err) {
+      alert("JSON 解析錯誤：" + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+// ==================== BOOTSTRAP ====================
+function renderAll() {
+  renderDashboard();
+  renderHoldings();
+  renderJournal();
+  renderCashflow();
+  renderSettings();
+}
+
+populateSelects();
+renderAll();
+</script>
+</body>
+</html>
